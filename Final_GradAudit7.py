@@ -89,13 +89,17 @@ class DegreeAuditor:
         sections: List[RequirementSection],
         substitutions: Optional[Dict[str, List[str]]] = None,
         thesis_elective_equivalent: bool = True,
+        max_allowed_c: int = 2,
     ):
         self.major = major
         self.total_required_credits = total_required_credits
-        self.min_gpa = min_gpa
+        # Graduate policy: Cumulative GPA cannot fall under 3.0 to be eligible
+        self.min_gpa = max(3.0, float(min_gpa))
         self.sections = sections
         self.substitutions = substitutions or {}
         self.thesis_elective_equivalent = thesis_elective_equivalent
+        # Graduate policy: Graduate student can receive up to 2 'C' grades
+        self.max_allowed_c = max_allowed_c
 
     def calculate_gpa(self, courses: List[CourseEntry]) -> float:
         total_points = 0.0
@@ -143,21 +147,22 @@ class DegreeAuditor:
             else:
                 passing_completed.append(c)
 
-        # Single allowed C grade policy: At most ONE 'C' grade is allowed on the transcript
-        allowed_c_course: Optional[CourseEntry] = c_completed[0] if c_completed else None
-        excess_c_courses: List[CourseEntry] = c_completed[1:] if len(c_completed) > 1 else []
+        # Graduate policy: Graduate students can receive up to 2 'C' grades (C+, C, C-)
+        allowed_c_courses: List[CourseEntry] = c_completed[:self.max_allowed_c]
+        excess_c_courses: List[CourseEntry] = c_completed[self.max_allowed_c:]
+        allowed_c_ids: Set[int] = {id(c) for c in allowed_c_courses}
 
-        # Degree earned completed credits = Passing (A, B) + single allowed C (if any)
-        # All 'D' grades, 'F' grades, and excess 'C' grades earn 0 credits toward graduation
-        degree_completed_courses: List[CourseEntry] = passing_completed + ([allowed_c_course] if allowed_c_course else [])
+        # Degree earned completed credits = Passing (A, B) + allowed C's (up to 2)
+        # All 'D' grades, 'F' grades, and excess 'C' grades (3rd+) earn 0 credits toward graduation
+        degree_completed_courses: List[CourseEntry] = passing_completed + allowed_c_courses
         credits_taken = sum(c.credits for c in degree_completed_courses)
         credits_currently_taken = sum(c.credits for c in in_progress)
         gpa = self.calculate_gpa(courses)
 
         # Check retake resolution:
         passed_codes = {normalize_code(c.code) for c in (passing_completed + in_progress)}
-        if allowed_c_course:
-            passed_codes.add(normalize_code(allowed_c_course.code))
+        for c_pass in allowed_c_courses:
+            passed_codes.add(normalize_code(c_pass.code))
 
         unretaken_d_courses: List[CourseEntry] = []
         for d_c in d_completed:
@@ -218,7 +223,7 @@ class DegreeAuditor:
                         used_courses.add(req_norm)
                         sec_credits_earned += matched.credits
                         note = f"Satisfies Core: {c_req.code}"
-                        if allowed_c_course and id(matched) == id(allowed_c_course):
+                        if id(matched) in allowed_c_ids:
                             note += " (Allowed 'C' Grade)"
                         course_audit_notes[id(matched)] = note
                         core_fulfillment_rows.append({
@@ -243,7 +248,7 @@ class DegreeAuditor:
                         if matched_sub:
                             sec_credits_earned += matched_sub.credits
                             note = f"Substituted for Core: {c_req.code}"
-                            if allowed_c_course and id(matched_sub) == id(allowed_c_course):
+                            if id(matched_sub) in allowed_c_ids:
                                 note += " (Allowed 'C' Grade)"
                             course_audit_notes[id(matched_sub)] = note
                             core_fulfillment_rows.append({
@@ -318,14 +323,14 @@ class DegreeAuditor:
                     course_audit_notes[id(c)] = "Satisfies Thesis Option (Equivalent to Electives)"
                 for c in taken_elective_courses:
                     note = "Additional Elective Course"
-                    if allowed_c_course and id(c) == id(allowed_c_course):
+                    if id(c) in allowed_c_ids:
                         note += " (Allowed 'C' Grade)"
                     course_audit_notes[id(c)] = note
             elif has_met_electives:
                 for c in taken_elective_courses:
                     used_courses.add(normalize_code(c.code))
                     note = "Satisfies Electives Option (Non-Thesis Option)"
-                    if allowed_c_course and id(c) == id(allowed_c_course):
+                    if id(c) in allowed_c_ids:
                         note += " (Allowed 'C' Grade)"
                     course_audit_notes[id(c)] = note
                 for c in taken_thesis_courses:
@@ -335,7 +340,7 @@ class DegreeAuditor:
                 for c in taken_elective_courses:
                     used_courses.add(normalize_code(c.code))
                     note = "Elective Course"
-                    if allowed_c_course and id(c) == id(allowed_c_course):
+                    if id(c) in allowed_c_ids:
                         note += " (Allowed 'C' Grade)"
                     course_audit_notes[id(c)] = note
                 for c in taken_thesis_courses:
@@ -415,7 +420,7 @@ class DegreeAuditor:
                             used_courses.add(c_norm)
                             sec_credits_earned += c.credits
                             note = f"Satisfies {sec_name}"
-                            if allowed_c_course and id(c) == id(allowed_c_course):
+                            if id(c) in allowed_c_ids:
                                 note += " (Allowed 'C' Grade)"
                             course_audit_notes[id(c)] = note
 
@@ -445,7 +450,7 @@ class DegreeAuditor:
                             used_courses.add(req_norm)
                             sec_credits_earned += matched.credits
                             note = f"Satisfies Core: {c_req.code}"
-                            if allowed_c_course and id(matched) == id(allowed_c_course):
+                            if id(matched) in allowed_c_ids:
                                 note += " (Allowed 'C' Grade)"
                             course_audit_notes[id(matched)] = note
                             core_fulfillment_rows.append({
@@ -470,7 +475,7 @@ class DegreeAuditor:
                             if matched_sub:
                                 sec_credits_earned += matched_sub.credits
                                 note = f"Substituted for Core: {c_req.code}"
-                                if allowed_c_course and id(matched_sub) == id(allowed_c_course):
+                                if id(matched_sub) in allowed_c_ids:
                                     note += " (Allowed 'C' Grade)"
                                 course_audit_notes[id(matched_sub)] = note
                                 core_fulfillment_rows.append({
@@ -513,7 +518,7 @@ class DegreeAuditor:
                                 used_courses.add(c_norm)
                                 sec_credits_earned += c.credits
                                 note = f"Satisfies {sec_name}"
-                                if allowed_c_course and id(c) == id(allowed_c_course):
+                                if id(c) in allowed_c_ids:
                                     note += " (Allowed 'C' Grade)"
                                 course_audit_notes[id(c)] = note
 
@@ -542,7 +547,7 @@ class DegreeAuditor:
             if norm_ex in passed_codes:
                 course_audit_notes[id(ex_c)] = f"Grade '{ex_c.grade}' (Retaken and Passed)"
             else:
-                course_audit_notes[id(ex_c)] = f"Excess Grade '{ex_c.grade}' — Only 1 'C' Allowed on Transcript (Requires Retake)"
+                course_audit_notes[id(ex_c)] = f"Excess Grade '{ex_c.grade}' — Up to 2 'C' Grades Allowed on Transcript (Requires Retake)"
 
         for f_c in f_completed:
             course_audit_notes[id(f_c)] = f"Grade '{f_c.grade}' — Failed (No Credit Earned)"
@@ -595,7 +600,7 @@ class DegreeAuditor:
                     f"Insufficient total credits ({credits_taken + credits_currently_taken:.1f}/{self.total_required_credits:.1f})"
                 )
             if not has_min_gpa:
-                reasons.append(f"GPA below minimum ({gpa:.2f}/{self.min_gpa:.2f})")
+                reasons.append(f"Cumulative GPA below required 3.00 minimum ({gpa:.2f}/{self.min_gpa:.2f})")
             if not has_no_d_grades:
                 d_codes = [f"{c.code} (Grade {c.grade})" for c in unretaken_d_courses]
                 reasons.append(
@@ -604,7 +609,7 @@ class DegreeAuditor:
             if not has_allowed_c_count:
                 c_codes = [f"{c.code} (Grade {c.grade})" for c in unretaken_excess_c_courses]
                 reasons.append(
-                    f"Exceeded allowed 'C' grades: at most one 'C' allowed on transcript, found {len(c_completed)} (retake required for: {', '.join(c_codes)})"
+                    f"Exceeded allowed 'C' grades: up to 2 'C' grades allowed on transcript, found {len(c_completed)} (retake required for: {', '.join(c_codes)})"
                 )
             if not has_mandatory_courses:
                 reasons.append(
@@ -1356,10 +1361,11 @@ required_credits = st.sidebar.number_input(
 )
 min_gpa = st.sidebar.number_input(
     "Minimum Cumulative GPA",
-    min_value=0.0,
+    min_value=3.0,
     max_value=4.0,
     step=0.1,
     key="min_gpa_input",
+    help="Graduate students must maintain at least a 3.0 cumulative GPA to be eligible for graduation.",
 )
 
 thesis_equiv_option = st.sidebar.checkbox(
