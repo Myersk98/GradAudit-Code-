@@ -749,34 +749,22 @@ def _read_csv_table(file_bytes: bytes) -> pd.DataFrame:
     return pd.read_csv(buf, header=None, keep_default_na=True).fillna("")
 
 
-def _read_raw_table(file_bytes: bytes, filename: str, code_aliases: Optional[Set[str]] = None) -> pd.DataFrame:
-    """Dispatches file reading to Excel reader or CSV reader, intelligently picking the right sheet."""
-    name_lower = filename.lower()
-    if name_lower.endswith((".xlsx", ".xls")):
-        sheets = _read_excel_sheets(file_bytes, filename)
-        if not sheets:
-            raise ValueError(f"Excel file '{filename}' contains no readable data.")
-        # If code_aliases provided, search across sheets for a matching header row
-        if code_aliases:
-            for s_name, s_df in sheets.items():
-                for _, r in s_df.iterrows():
-                    cells = [_normalize_col(v) for v in r.tolist() if str(v).strip() != ""]
-                    if any(cell in code_aliases for cell in cells):
-                        return s_df
-        # Default to first non-empty sheet
-        return list(sheets.values())[0]
-    elif name_lower.endswith(".csv"):
-        return _read_csv_table(file_bytes)
-    else:
-        raise ValueError(f"Unsupported file format for '{filename}'. Please upload an Excel (.xlsx, .xls) or CSV file.")
+def \_read\_raw\_table(file\_bytes: bytes, filename: str) -&gt; pd.DataFrame: 
+    name\_lower = filename.lower() 
+    buf = io.BytesIO(file\_bytes) 
 
+if name\_lower.endswith(".csv"): 
+    return pd.read\_csv(buf, header=None, keep\_default\_na=True) 
 
-def clean_row_cells(row_cells: List[object]) -> List[str]:
-    return [
-        str(x).strip()
-        for x in row_cells
-        if pd.notna(x) and str(x).strip().lower() not in ["", "nan", "none", "null"]
-    ]
+if name\_lower.endswith((".xlsx", ".xls")): 
+    if not HAS\_OPENPYXL: 
+        raise ImportError( 
+            "The 'openpyxl' library is required to read Excel files. " 
+            "Please add 'openpyxl' to your requirements.txt or upload a .csv file instead." 
+        ) 
+        
+    return pd.read\_excel(buf, header=None, engine="openpyxl") 
+raise ValueError("Unsupported format. Please upload a .csv or .xlsx file.")
 
 
 def is_section_divider_row(row_cells: List[object]) -> Tuple[bool, Optional[str], Optional[float], bool]:
