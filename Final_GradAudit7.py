@@ -7,6 +7,9 @@ from typing import Dict, List, Optional, Set, Tuple
 import pandas as pd
 import streamlit as st
 import openpyxl
+HAS\_OPENPYXL = True 
+except ImportError: 
+HAS\_OPENPYXL = False
 
 
 def normalize_code(code: object) -> str:
